@@ -145,3 +145,22 @@ async def analyze_meeting(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(exc)
         )
+
+
+@router.get(
+    "/meeting/analyze/{document_id}",
+    response_model=MeetingAnalysisResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Fetch a previously generated analysis for an indexed document"
+)
+async def get_meeting_analysis(
+    document_id: str,
+    current: AuthContext = Depends(get_current_user),
+) -> MeetingAnalysisResponse:
+    """Re-fetches an analysis saved by a prior POST /meeting/analyze call, scoped to
+    the caller's workspace — 404 if none exists (including for another workspace's
+    document_id)."""
+    analysis = analysis_store.get_latest_analysis(current.workspace_id, document_id)
+    if analysis is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No analysis found for this document.")
+    return MeetingAnalysisResponse(**analysis)

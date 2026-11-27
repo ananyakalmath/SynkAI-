@@ -100,7 +100,7 @@ async def list_invites(context: AuthContext = Depends(get_session_user)) -> Invi
                 code=i["code"],
                 invited_email=i["invited_email"],
                 expires_at=i["expires_at"],
-                invite_url=f"{settings.FRONTEND_URL}?invite={i['code']}",
+                invite_url=f"{settings.FRONTEND_URL}/login?invite={i['code']}",
             )
             for i in invites
         ]

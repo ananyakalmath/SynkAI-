@@ -8,6 +8,7 @@ import os
 from fastapi import APIRouter, Depends, HTTPException, status
 from backend.dependencies import get_current_user
 from backend.models.summary import SummaryRequest, SummaryResponse
+from backend.services import summary_store
 from backend.services.auth_service import AuthContext
 from backend.services.file_parser import FileParserService
 from backend.services.summary_service import SummaryService
@@ -86,6 +87,13 @@ async def generate_meeting_summary(
             transcript_content,
             target_filename
         )
+
+        if request.document_id:
+            try:
+                summary_store.save_summary(current.workspace_id, request.document_id, summary_response.model_dump())
+            except Exception as exc:
+                logger.error(f"Failed to persist summary for '{request.document_id}': {exc}")
+
         return summary_response
 
     except ConnectionError as exc:
@@ -100,3 +108,22 @@ async def generate_meeting_summary(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to generate summary: {str(exc)}"
         )
+
+
+@router.get(
+    "/summarize/{document_id}",
+    response_model=SummaryResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Fetch a previously generated summary for an indexed document"
+)
+async def get_meeting_summary(
+    document_id: str,
+    current: AuthContext = Depends(get_current_user),
+) -> SummaryResponse:
+    """Re-fetches a summary saved by a prior POST /summarize call, scoped to the
+    caller's workspace — 404 if none exists (including for another workspace's
+    document_id)."""
+    summary = summary_store.get_latest_summary(current.workspace_id, document_id)
+    if summary is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No summary found for this document.")
+    return SummaryResponse(**summary)

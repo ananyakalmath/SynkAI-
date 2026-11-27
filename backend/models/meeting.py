@@ -14,6 +14,8 @@ class MeetingRecord(BaseModel):
     filename: str = Field(..., description="Name of the source transcript file")
     number_of_chunks: int = Field(default=0, description="Number of indexed chunks for this document")
     indexed_at: Optional[str] = Field(default=None, description="ISO timestamp of when the document was indexed")
+    has_summary: bool = Field(default=False, description="Whether GET /summarize/{document_id} has a result")
+    has_analysis: bool = Field(default=False, description="Whether GET /meeting/analyze/{document_id} has a result")
 
 
 class MeetingListResponse(BaseModel):

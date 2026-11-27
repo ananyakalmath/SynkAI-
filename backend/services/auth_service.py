@@ -533,7 +533,10 @@ def create_invite(workspace_id: str, invited_email: str, created_by: str) -> dic
             (code, workspace_id, invited_email, created_by, _iso(now), _iso(expires)),
         )
 
-    invite_url = f"{settings.FRONTEND_URL}?invite={code}"
+    # /login (not the bare frontend root, which is the public marketing page in the
+    # SvelteKit app) is where an invite code is actually picked up and carried through
+    # onboarding.
+    invite_url = f"{settings.FRONTEND_URL}/login?invite={code}"
 
     email_service = EmailService()
     sent = email_service.send(

@@ -28,6 +28,7 @@ from backend.agents import (
 from backend.services.meeting_analysis_service import MeetingAnalysisService
 from backend.services.ollama_gate import OllamaBusyError, OllamaGate
 from backend.models.analysis import MeetingAnalysisResponse
+from tests.conftest import TEST_WORKSPACE_ID, _seed_default_test_identity
 
 client = TestClient(app)
 
@@ -476,3 +477,53 @@ def test_meeting_analyze_endpoint_reports_total_failure():
 
     assert response.status_code == 500
     assert "Every analysis agent failed" in response.json()["detail"]
+
+
+# ----------------------------------------------------------------------------
+# GET /meeting/analyze/{document_id} — re-fetching a persisted analysis, for the
+# stateless web frontend (no Streamlit-style local-file session state to fall back on).
+# ----------------------------------------------------------------------------
+
+def test_get_analysis_returns_a_previously_saved_result():
+    from backend.services import analysis_store
+
+    _seed_default_test_identity()
+    saved = MeetingAnalysisResponse(
+        executive_summary="Roadmap finalized.",
+        action_items=[],
+        decisions=["Ship in Q3"],
+        deadlines=[],
+        risks=[],
+    )
+    analysis_store.save_analysis(TEST_WORKSPACE_ID, "doc-analysis-1", saved.model_dump())
+
+    response = client.get("/meeting/analyze/doc-analysis-1")
+    assert response.status_code == 200
+    assert response.json()["executive_summary"] == "Roadmap finalized."
+    assert response.json()["decisions"] == ["Ship in Q3"]
+
+
+def test_get_analysis_404_when_none_saved():
+    response = client.get("/meeting/analyze/never-analyzed")
+    assert response.status_code == 404
+
+
+def test_get_analysis_is_workspace_scoped():
+    import datetime
+
+    from backend.db import get_db
+    from backend.services import analysis_store
+
+    _seed_default_test_identity()
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    with get_db() as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO workspaces (id, company_name, domain, created_at) VALUES (?, ?, ?, ?)",
+            ("some-other-workspace", "Other Co", "other-co.example", now),
+        )
+    analysis_store.save_analysis(
+        "some-other-workspace", "shared-doc-id", MeetingAnalysisResponse(executive_summary="x").model_dump()
+    )
+
+    response = client.get("/meeting/analyze/shared-doc-id")
+    assert response.status_code == 404

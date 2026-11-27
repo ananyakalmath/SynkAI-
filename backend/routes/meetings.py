@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from backend.dependencies import get_current_user
 from backend.models.meeting import MeetingListResponse, MeetingRecord
+from backend.services import analysis_store, summary_store
 from backend.services.auth_service import AuthContext
 from backend.services.vector_service import VectorService
 from backend.utils.logger import get_logger
@@ -53,7 +54,17 @@ def _collect_meetings(workspace_id: str) -> List[MeetingRecord]:
         if timestamp and (not record["indexed_at"] or timestamp < record["indexed_at"]):
             record["indexed_at"] = timestamp
 
-    meetings = [MeetingRecord(**record) for record in grouped.values()]
+    summarized_ids = summary_store.document_ids_with_summary(workspace_id)
+    analyzed_ids = analysis_store.document_ids_with_analysis(workspace_id)
+
+    meetings = [
+        MeetingRecord(
+            **record,
+            has_summary=record["document_id"] in summarized_ids,
+            has_analysis=record["document_id"] in analyzed_ids,
+        )
+        for record in grouped.values()
+    ]
     meetings.sort(key=lambda m: m.indexed_at or "", reverse=True)
     return meetings
 

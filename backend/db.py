@@ -139,12 +139,23 @@ CREATE TABLE IF NOT EXISTS meeting_documents (
 );
 
 -- A persisted snapshot of a /meeting/analyze result, so a later meeting can pull
--- "pending tasks/decisions from last meeting" into its invite email and agenda.
+-- "pending tasks/decisions from last meeting" into its invite email and agenda, and
+-- so the web app can re-fetch a document's analysis after navigating away (it has no
+-- client-side session state to hold it in, unlike the old Streamlit app).
 CREATE TABLE IF NOT EXISTS meeting_analyses (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     workspace_id TEXT NOT NULL REFERENCES workspaces(id),
     document_id TEXT NOT NULL,
     analysis_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+-- Same idea as meeting_analyses, for /summarize results.
+CREATE TABLE IF NOT EXISTS meeting_summaries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+    document_id TEXT NOT NULL,
+    summary_json TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
 

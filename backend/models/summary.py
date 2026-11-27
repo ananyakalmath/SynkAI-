@@ -13,6 +13,9 @@ class SummaryRequest(BaseModel):
     """
     filename: Optional[str] = Field(default=None, description="Filename of previously uploaded transcript in uploads/")
     transcript_text: Optional[str] = Field(default=None, description="Direct raw meeting transcript text")
+    document_id: Optional[str] = Field(
+        default=None, description="If set (from /chat/upload), the result is persisted and re-fetchable by GET /summarize/{document_id}"
+    )
 
 
 class SummaryResponse(BaseModel):

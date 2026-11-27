@@ -9,7 +9,7 @@ somewhere, so every analysis is now saved here, scoped by workspace.
 
 import datetime
 import json
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Set
 
 from backend.db import get_db
 from backend.utils.logger import get_logger
@@ -53,3 +53,13 @@ def get_latest_analysis(workspace_id: str, document_id: str) -> Optional[Dict[st
     except (json.JSONDecodeError, TypeError) as exc:
         logger.error(f"Corrupt stored analysis for document '{document_id}': {exc}")
         return None
+
+
+def document_ids_with_analysis(workspace_id: str) -> Set[str]:
+    """Every document_id in `workspace_id` that has at least one saved analysis."""
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT DISTINCT document_id FROM meeting_analyses WHERE workspace_id = ?",
+            (workspace_id,),
+        ).fetchall()
+    return {row["document_id"] for row in rows}

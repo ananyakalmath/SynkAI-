@@ -16,6 +16,9 @@ export class ApiError extends Error {
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000;
+// A real SMTP send (login codes, workspace invites) can occasionally run well past a
+// plain API call's timeout — the backend itself sends synchronously before responding.
+const EMAIL_SEND_TIMEOUT_MS = 30_000;
 
 type DetailPayload = { detail?: unknown };
 
@@ -47,12 +50,14 @@ type ApiFetchOptions = {
 	method?: string;
 	token?: string;
 	json?: unknown;
+	/** Multipart body (file uploads) — browser/undici sets the boundary Content-Type itself. */
+	form?: FormData;
 	params?: Record<string, string | number | undefined>;
 	timeoutMs?: number;
 };
 
 async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): Promise<T> {
-	const { method = 'GET', token, json, params, timeoutMs = DEFAULT_TIMEOUT_MS } = options;
+	const { method = 'GET', token, json, form, params, timeoutMs = DEFAULT_TIMEOUT_MS } = options;
 
 	const url = new URL(path, BACKEND_URL);
 	if (params) {
@@ -73,7 +78,7 @@ async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): Promise
 		response = await fetch(url, {
 			method,
 			headers,
-			body: json !== undefined ? JSON.stringify(json) : undefined,
+			body: form ?? (json !== undefined ? JSON.stringify(json) : undefined),
 			signal: controller.signal
 		});
 	} catch (error) {
@@ -192,7 +197,11 @@ export function googleCallback(code: string, state: string): Promise<AuthResult>
 }
 
 export function requestEmailCode(email: string): Promise<{ message: string }> {
-	return apiFetch('/auth/email/request-code', { method: 'POST', json: { email } });
+	return apiFetch('/auth/email/request-code', {
+		method: 'POST',
+		json: { email },
+		timeoutMs: EMAIL_SEND_TIMEOUT_MS
+	});
 }
 
 export function verifyEmailCode(email: string, code: string): Promise<AuthResult> {
@@ -289,4 +298,212 @@ export function googleCalendarStatus(token: string): Promise<{ connected: boolea
 
 export function googleCalendarDisconnect(token: string): Promise<{ connected: boolean }> {
 	return apiFetch('/auth/google/calendar/disconnect', { method: 'POST', token });
+}
+
+// ----------------------------------------------------------------------------
+// Documents: upload, index, summarize, analyze, history (Phase C)
+// ----------------------------------------------------------------------------
+
+// Video/audio is transcribed locally with Whisper before anything else happens, which
+// takes far longer than parsing a document — the same generous timeouts the old
+// Streamlit app used for the same calls.
+const MEDIA_UPLOAD_TIMEOUT_MS = 30 * 60_000;
+const SUMMARY_TIMEOUT_MS = 15 * 60_000;
+const ANALYSIS_TIMEOUT_MS = 30 * 60_000;
+const CHAT_TIMEOUT_MS = 15 * 60_000;
+
+export type UploadResult = {
+	filename: string;
+	file_path: string;
+	file_size_bytes: number;
+	character_count: number;
+	sample_text: string;
+	message: string;
+};
+
+export type IndexResult = {
+	document_id: string;
+	filename: string;
+	number_of_chunks: number;
+};
+
+export type SummaryResult = {
+	executive_summary: string;
+	key_discussion_points: string[];
+	meeting_outcome: string;
+	model_used: string;
+	filename: string | null;
+};
+
+export type ActionItem = {
+	task: string;
+	owner: string;
+	status: string | null;
+	priority: string | null;
+	due_date: string | null;
+};
+
+export type Deadline = {
+	deadline: string;
+	date: string;
+	milestone: string;
+	responsible_person: string | null;
+};
+
+export type Risk = {
+	risk: string;
+	blocker: string | null;
+	dependency: string | null;
+	unresolved_issue: string | null;
+};
+
+export type AnalysisResult = {
+	executive_summary: string;
+	meeting_overview: string | null;
+	action_items: ActionItem[];
+	decisions: string[];
+	deadlines: Deadline[];
+	risks: Risk[];
+	analysis_complete: boolean;
+	agent_errors: { agent: string; error: string }[];
+};
+
+export type DocumentRecord = {
+	document_id: string;
+	filename: string;
+	number_of_chunks: number;
+	indexed_at: string | null;
+	has_summary: boolean;
+	has_analysis: boolean;
+};
+
+/** Saves the raw file and extracts its text — step 1 of the upload pipeline. */
+export function uploadDocument(token: string, file: File): Promise<UploadResult> {
+	const form = new FormData();
+	form.set('file', file);
+	return apiFetch('/upload', { method: 'POST', token, form, timeoutMs: MEDIA_UPLOAD_TIMEOUT_MS });
+}
+
+/** Chunks + embeds + indexes the file into ChromaDB — step 2, yields the document_id. */
+export function indexDocument(token: string, file: File): Promise<IndexResult> {
+	const form = new FormData();
+	form.set('file', file);
+	return apiFetch('/chat/upload', {
+		method: 'POST',
+		token,
+		form,
+		timeoutMs: MEDIA_UPLOAD_TIMEOUT_MS
+	});
+}
+
+/** Step 3 — the executive summary. Passing document_id persists it for later re-fetch. */
+export function summarizeDocument(
+	token: string,
+	data: { filename?: string; transcript_text?: string; document_id?: string }
+): Promise<SummaryResult> {
+	return apiFetch('/summarize', {
+		method: 'POST',
+		token,
+		json: data,
+		timeoutMs: SUMMARY_TIMEOUT_MS
+	});
+}
+
+export function getSummary(token: string, documentId: string): Promise<SummaryResult> {
+	return apiFetch(`/summarize/${documentId}`, { token });
+}
+
+export function analyzeDocument(
+	token: string,
+	data: { document_id?: string; transcript_text?: string }
+): Promise<AnalysisResult> {
+	return apiFetch('/meeting/analyze', {
+		method: 'POST',
+		token,
+		json: data,
+		timeoutMs: ANALYSIS_TIMEOUT_MS
+	});
+}
+
+export function getAnalysis(token: string, documentId: string): Promise<AnalysisResult> {
+	return apiFetch(`/meeting/analyze/${documentId}`, { token });
+}
+
+export function listDocuments(
+	token: string
+): Promise<{ meetings: DocumentRecord[]; total: number }> {
+	return apiFetch('/meetings', { token });
+}
+
+export function askQuestion(
+	token: string,
+	documentId: string,
+	question: string
+): Promise<{ answer: string; sources: { filename: string; chunk_number: number }[] }> {
+	return apiFetch('/chat/query', {
+		method: 'POST',
+		token,
+		json: { document_id: documentId, question },
+		timeoutMs: CHAT_TIMEOUT_MS
+	});
+}
+
+// ----------------------------------------------------------------------------
+// Profile and workspace admin (Phase C)
+// ----------------------------------------------------------------------------
+
+export function updateProfile(
+	token: string,
+	data: { full_name: string; role_title: string }
+): Promise<UserProfile> {
+	return apiFetch('/auth/profile', { method: 'PUT', token, json: data });
+}
+
+export type WorkspaceMember = {
+	user_id: string;
+	full_name: string | null;
+	email: string;
+	role: 'admin' | 'member';
+	status: 'active' | 'pending';
+	title: string | null;
+};
+
+export function getWorkspaceMembers(
+	token: string
+): Promise<{ workspace: WorkspaceInfo; members: WorkspaceMember[]; pending: WorkspaceMember[] }> {
+	return apiFetch('/workspace/members', { token });
+}
+
+export function renameWorkspace(token: string, companyName: string): Promise<WorkspaceInfo> {
+	return apiFetch('/workspace/', { method: 'PUT', token, json: { company_name: companyName } });
+}
+
+export type WorkspaceInvite = {
+	code: string;
+	invited_email: string;
+	expires_at: string;
+	invite_url: string;
+	email_sent: boolean;
+	email_error: string | null;
+};
+
+export function createWorkspaceInvite(token: string, email: string): Promise<WorkspaceInvite> {
+	return apiFetch('/workspace/invites', {
+		method: 'POST',
+		token,
+		json: { email },
+		timeoutMs: EMAIL_SEND_TIMEOUT_MS
+	});
+}
+
+export function listWorkspaceInvites(token: string): Promise<{ invites: WorkspaceInvite[] }> {
+	return apiFetch('/workspace/invites', { token });
+}
+
+export function approveJoinRequest(token: string, userId: string): Promise<{ message: string }> {
+	return apiFetch(`/workspace/requests/${userId}/approve`, { method: 'POST', token });
+}
+
+export function rejectJoinRequest(token: string, userId: string): Promise<{ message: string }> {
+	return apiFetch(`/workspace/requests/${userId}/reject`, { method: 'POST', token });
 }
