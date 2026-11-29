@@ -74,7 +74,7 @@ synkai-meeting-assistant/
 Navigate to the project root:
 
 ```bash
-cd /Users/ananyakalmath/.gemini/antigravity/scratch/synkai-meeting-assistant
+cd synkai-meeting-assistant
 python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
@@ -123,7 +123,7 @@ uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000
 In a second terminal:
 
 ```bash
-cd /Users/ananyakalmath/.gemini/antigravity/scratch/synkai-meeting-assistant
+cd synkai-meeting-assistant
 source venv/bin/activate
 streamlit run frontend/Home.py
 ```
