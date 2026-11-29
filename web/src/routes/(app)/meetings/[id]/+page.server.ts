@@ -1,4 +1,4 @@
-import { error, fail, redirect } from '@sveltejs/kit';
+import { error, fail } from '@sveltejs/kit';
 import {
 	ApiError,
 	cancelScheduledMeeting,
@@ -45,12 +45,11 @@ export const actions: Actions = {
 		const token = getSessionToken(cookies) as string;
 
 		try {
-			await cancelScheduledMeeting(token, params.id);
+			const result = await cancelScheduledMeeting(token, params.id);
+			return { updated: result };
 		} catch (err) {
 			const message = err instanceof ApiError ? err.message : 'Could not cancel the meeting.';
 			return fail(err instanceof ApiError ? err.status : 502, { error: message });
 		}
-
-		throw redirect(303, '/calendar');
 	}
 };

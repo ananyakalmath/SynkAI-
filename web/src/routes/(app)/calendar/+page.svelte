@@ -200,6 +200,7 @@
 						return async ({ update }) => {
 							await update();
 							submitting = false;
+							if (form?.created) showForm = false;
 						};
 					}}
 				>

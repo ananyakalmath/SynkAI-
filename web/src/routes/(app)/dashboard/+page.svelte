@@ -92,20 +92,40 @@
 		</div>
 	</GlassPanel>
 
-	<GlassPanel>
-		<h2>Pending action items</h2>
-		<p class="empty-state">
-			Run Meeting Analysis on a transcript and open items will appear here. (Documents &amp;
-			analysis land in a later phase of this rebuild.)
-		</p>
-	</GlassPanel>
+	<div class="full-width">
+		<GlassPanel>
+			<div class="panel-head">
+				<h2>Quick stats</h2>
+				<a href={resolve('/(app)/documents')} class="quiet-link">Open documents →</a>
+			</div>
 
-	<GlassPanel>
-		<h2>Recent decisions</h2>
-		<p class="empty-state">
-			Decisions recorded during Meeting Analysis will appear here once Documents is wired up.
-		</p>
-	</GlassPanel>
+			{#if data.statsError}
+				<p class="error-state" role="alert">{data.statsError}</p>
+			{:else if data.stats}
+				<div class="stat-grid">
+					<div class="stat-card">
+						<span class="stat-value">{data.stats.meetings}</span>
+						<span class="stat-label">Total meetings</span>
+					</div>
+					<div class="stat-card">
+						<span class="stat-value">{data.stats.action_items}</span>
+						<span class="stat-label">Action items</span>
+					</div>
+					<div class="stat-card">
+						<span class="stat-value">{data.stats.decisions}</span>
+						<span class="stat-label">Decisions</span>
+					</div>
+					<div class="stat-card">
+						<span class="stat-value">{data.stats.deadlines}</span>
+						<span class="stat-label">Deadlines</span>
+					</div>
+				</div>
+				{#if data.stats.action_items === 0 && data.stats.decisions === 0 && data.stats.deadlines === 0}
+					<p class="empty-state">Run Meeting Analysis on a transcript to populate these figures.</p>
+				{/if}
+			{/if}
+		</GlassPanel>
+	</div>
 </div>
 
 <style>
@@ -128,6 +148,44 @@
 		.grid {
 			grid-template-columns: 1fr;
 		}
+	}
+
+	.full-width {
+		grid-column: 1 / -1;
+	}
+
+	.stat-grid {
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: 1rem;
+		margin-top: 0.9rem;
+	}
+
+	@media (max-width: 640px) {
+		.stat-grid {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+	}
+
+	.stat-card {
+		display: flex;
+		flex-direction: column;
+		gap: 0.3rem;
+		padding: 0.9rem 1rem;
+		border-radius: 10px;
+		border: 1px solid var(--color-graphite-2);
+	}
+
+	.stat-value {
+		font-size: 1.6rem;
+		font-weight: 600;
+		color: var(--color-brass);
+		font-family: var(--font-mono);
+	}
+
+	.stat-label {
+		font-size: 0.78rem;
+		color: var(--color-ivory-faint);
 	}
 
 	h2 {

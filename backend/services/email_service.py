@@ -8,11 +8,12 @@ check, not a fire-and-forget call.
 """
 
 import smtplib
+import threading
 from dataclasses import dataclass
 from email.mime.application import MIMEApplication
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-from typing import List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from backend.config import settings
 from backend.utils.logger import get_logger
@@ -27,6 +28,32 @@ Attachment = Tuple[str, bytes, str]
 class EmailSendResult:
     success: bool
     error: Optional[str] = None
+
+
+# ----------------------------------------------------------------------------
+# Test-mode email capture (ENVIRONMENT=test only — see backend/testing/)
+# ----------------------------------------------------------------------------
+# Playwright has no SMTP inbox to check, and a real STARTTLS SMTP server is a lot of
+# fragile moving parts for a test harness. In test mode, EmailService.send() captures
+# the message here instead of touching the network at all; GET /testing/last-email
+# reads it back. Never consulted outside ENVIRONMENT=test.
+_captured_emails: List[Dict[str, Any]] = []
+_captured_lock = threading.Lock()
+
+
+def get_last_captured_email(to: str) -> Optional[Dict[str, Any]]:
+    """Returns the most recently captured email to `to`, or None."""
+    to = to.strip().lower()
+    with _captured_lock:
+        for email in reversed(_captured_emails):
+            if email["to"] == to:
+                return email
+    return None
+
+
+def clear_captured_emails() -> None:
+    with _captured_lock:
+        _captured_emails.clear()
 
 
 class EmailService:
@@ -47,6 +74,17 @@ class EmailService:
         clients actually look for to offer "Add to calendar" / "Accept" treatment,
         rather than a plain attachment.
         """
+        if settings.ENVIRONMENT == "test":
+            with _captured_lock:
+                _captured_emails.append({
+                    "to": to.strip().lower(),
+                    "subject": subject,
+                    "text_body": text_body,
+                    "html_body": html_body,
+                })
+            logger.info(f"[test mode] Captured email to '{to}' (subject: '{subject}') instead of sending it.")
+            return EmailSendResult(success=True)
+
         if not settings.SMTP_HOST:
             message = "SMTP is not configured (SMTP_HOST is empty)."
             logger.error(message)

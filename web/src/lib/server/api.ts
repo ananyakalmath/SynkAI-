@@ -435,6 +435,17 @@ export function listDocuments(
 	return apiFetch('/meetings', { token });
 }
 
+export type MeetingStats = {
+	meetings: number;
+	action_items: number;
+	decisions: number;
+	deadlines: number;
+};
+
+export function getMeetingStats(token: string): Promise<MeetingStats> {
+	return apiFetch('/meetings/stats', { token });
+}
+
 export function askQuestion(
 	token: string,
 	documentId: string,
@@ -506,4 +517,38 @@ export function approveJoinRequest(token: string, userId: string): Promise<{ mes
 
 export function rejectJoinRequest(token: string, userId: string): Promise<{ message: string }> {
 	return apiFetch(`/workspace/requests/${userId}/reject`, { method: 'POST', token });
+}
+
+// ----------------------------------------------------------------------------
+// Settings (Phase D) — read-only system info, the equivalent of what the old
+// Streamlit app read directly from its own process environment.
+// ----------------------------------------------------------------------------
+
+export type SystemInfo = {
+	backend_url: string;
+	environment: string;
+	ollama_model: string;
+	ollama_embed_model: string;
+	ollama_max_concurrency: number;
+	chroma_collection: string;
+	max_upload_size_mb: number;
+	max_media_upload_size_mb: number;
+};
+
+export function getSystemInfo(token: string): Promise<SystemInfo> {
+	return apiFetch('/health/info', { token });
+}
+
+// ----------------------------------------------------------------------------
+// Playwright E2E only (backend/routes/testing.py) — 404s unless the backend is
+// running with ENVIRONMENT=test. See web/src/routes/login/test/+server.ts and
+// web/src/routes/testing/seed-calendar/+server.ts, the only callers of these.
+// ----------------------------------------------------------------------------
+
+export function testLogin(email: string): Promise<AuthResult> {
+	return apiFetch('/testing/login', { method: 'POST', json: { email } });
+}
+
+export function seedGoogleCalendarConnection(token: string): Promise<{ connected: boolean }> {
+	return apiFetch('/testing/seed-calendar-connection', { method: 'POST', token });
 }

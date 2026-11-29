@@ -106,3 +106,62 @@ def test_meetings_endpoint_flags_which_documents_have_a_summary_or_analysis():
     assert by_id["doc-b"]["has_analysis"] is True
     assert by_id["doc-c"]["has_summary"] is False
     assert by_id["doc-c"]["has_analysis"] is False
+
+
+def test_meeting_stats_sums_action_items_decisions_and_deadlines():
+    """
+    The dashboard's Quick Stats cards need totals across every stored analysis in the
+    workspace — the same aggregation the old Streamlit dashboard did over local
+    session state (frontend/components/store.py:stats).
+    """
+    from backend.services import analysis_store
+
+    _seed_default_test_identity()
+    analysis_store.save_analysis(
+        TEST_WORKSPACE_ID,
+        "doc-a",
+        MeetingAnalysisResponse(
+            executive_summary="x",
+            action_items=[{"task": "Ship it", "owner": "Ananya"}],
+            decisions=["Ship in Q3", "Use qwen3"],
+            deadlines=[{"deadline": "Launch", "date": "2026-10-01", "milestone": "GA release"}],
+        ).model_dump(),
+    )
+    analysis_store.save_analysis(
+        TEST_WORKSPACE_ID,
+        "doc-b",
+        MeetingAnalysisResponse(
+            executive_summary="x",
+            action_items=[{"task": "Review PR", "owner": "Ananya"}],
+            decisions=[],
+            deadlines=[],
+        ).model_dump(),
+    )
+
+    stored = {
+        "metadatas": [
+            {"document_id": "doc-a", "filename": "sprint.docx", "upload_timestamp": "2026-09-10T09:00:00+00:00"},
+            {"document_id": "doc-b", "filename": "review.txt", "upload_timestamp": "2026-09-11T14:00:00+00:00"},
+            {"document_id": "doc-c", "filename": "standup.txt", "upload_timestamp": "2026-09-12T09:00:00+00:00"},
+        ]
+    }
+    with patch("backend.routes.meetings.vector_service.collection") as collection:
+        collection.get.return_value = stored
+        response = client.get("/meetings/stats")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "meetings": 3,
+        "action_items": 2,
+        "decisions": 2,
+        "deadlines": 1,
+    }
+
+
+def test_meeting_stats_with_no_analyses_is_all_zero():
+    with patch("backend.routes.meetings.vector_service.collection") as collection:
+        collection.get.return_value = {"metadatas": []}
+        response = client.get("/meetings/stats")
+
+    assert response.status_code == 200
+    assert response.json() == {"meetings": 0, "action_items": 0, "decisions": 0, "deadlines": 0}

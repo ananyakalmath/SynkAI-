@@ -1,4 +1,10 @@
-import { ApiError, listScheduledMeetings, type ScheduledMeeting } from '#lib/server/api.js';
+import {
+	ApiError,
+	getMeetingStats,
+	listScheduledMeetings,
+	type MeetingStats,
+	type ScheduledMeeting
+} from '#lib/server/api.js';
 import { getSessionToken } from '#lib/server/session.js';
 import type { PageServerLoad } from './$types';
 
@@ -33,9 +39,19 @@ export const load: PageServerLoad = async ({ cookies }) => {
 		.filter((m) => m.status === 'scheduled' && m.date >= today)
 		.sort((a, b) => (a.date + a.start_time).localeCompare(b.date + b.start_time));
 
+	let stats: MeetingStats | null = null;
+	let statsError: string | null = null;
+	try {
+		stats = await getMeetingStats(token);
+	} catch (error) {
+		statsError = error instanceof ApiError ? error.message : 'Could not load meeting stats.';
+	}
+
 	return {
 		todayMeetings: upcoming.filter((m) => m.date === today),
 		laterMeetings: upcoming.filter((m) => m.date !== today).slice(0, 5),
-		meetingsError
+		meetingsError,
+		stats,
+		statsError
 	};
 };

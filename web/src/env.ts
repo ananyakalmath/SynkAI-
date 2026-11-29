@@ -26,5 +26,12 @@ export const variables = defineEnvVars({
 		description:
 			'Whether the session cookie requires HTTPS. Defaults to true; set to "false" only for ' +
 			'plain-HTTP local development.'
+	},
+	PLAYWRIGHT_TEST_MODE: {
+		schema: (value: string | undefined) => value === 'true',
+		description:
+			'Enables the /login/test and /testing/seed-calendar test-only routes, used only by the ' +
+			'Playwright E2E suite (web/tests-e2e/) against a backend running with ENVIRONMENT=test. ' +
+			'Both routes 404 unless this is "true" — never set it outside that harness.'
 	}
 });

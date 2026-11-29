@@ -11,7 +11,7 @@ from typing import Any, Dict, List
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from backend.dependencies import get_current_user
-from backend.models.meeting import MeetingListResponse, MeetingRecord
+from backend.models.meeting import MeetingListResponse, MeetingRecord, MeetingStatsResponse
 from backend.services import analysis_store, summary_store
 from backend.services.auth_service import AuthContext
 from backend.services.vector_service import VectorService
@@ -93,3 +93,36 @@ async def list_meetings(current: AuthContext = Depends(get_current_user)) -> Mee
 
     logger.info(f"Found {len(meetings)} indexed meeting(s).")
     return MeetingListResponse(meetings=meetings, total=len(meetings))
+
+
+@router.get(
+    "/meetings/stats",
+    response_model=MeetingStatsResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Aggregate action item/decision/deadline counts for the dashboard"
+)
+async def meeting_stats(current: AuthContext = Depends(get_current_user)) -> MeetingStatsResponse:
+    """
+    Sums action items, decisions and deadlines across every analysis stored for the
+    workspace — the same aggregation the old Streamlit dashboard did over its local
+    session state, now over backend-persisted analyses (see analysis_store.py).
+    """
+    meetings = await asyncio.to_thread(_collect_meetings, current.workspace_id)
+
+    action_items = decisions = deadlines = 0
+    for meeting in meetings:
+        if not meeting.has_analysis:
+            continue
+        analysis = analysis_store.get_latest_analysis(current.workspace_id, meeting.document_id)
+        if not analysis:
+            continue
+        action_items += len(analysis.get("action_items") or [])
+        decisions += len(analysis.get("decisions") or [])
+        deadlines += len(analysis.get("deadlines") or [])
+
+    return MeetingStatsResponse(
+        meetings=len(meetings),
+        action_items=action_items,
+        decisions=decisions,
+        deadlines=deadlines,
+    )

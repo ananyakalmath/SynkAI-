@@ -47,6 +47,11 @@ class Settings(BaseSettings):
     OLLAMA_ENABLE_THINKING: bool = False     # qwen3 thinking mode is ~16x slower; off by default
     OLLAMA_NUM_PREDICT: int = 768            # Hard cap on generated tokens (runaway-generation guard)
 
+    # Playwright E2E testing (see backend/testing/). Independent of ENVIRONMENT so the
+    # same isolated test database/uploads/collection can be reused for the one real,
+    # manually-run upload test against a real Ollama/Whisper — only this flag differs.
+    OLLAMA_FAKE_MODE: bool = False
+
     # ChromaDB Vector Store
     CHROMA_DB_DIR: str = "chroma_db"
     CHROMA_COLLECTION_NAME: str = "meeting_documents"

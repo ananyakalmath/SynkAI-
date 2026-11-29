@@ -23,6 +23,7 @@ from backend.routes.auth import router as auth_router
 from backend.routes.workspace import router as workspace_router
 from backend.routes.scheduled_meetings import router as scheduled_meetings_router
 from backend.routes.google_calendar import router as google_calendar_router
+from backend.routes.testing import router as testing_router
 from backend.services import auth_service
 from backend.services.meeting_schedule_service import send_due_reminders
 from backend.services.migration_service import migrate_legacy_chroma_data, migrate_legacy_uploads
@@ -122,6 +123,16 @@ def create_app() -> FastAPI:
     app.include_router(meetings_router, tags=["Meetings"])
     app.include_router(scheduled_meetings_router, tags=["Scheduled Meetings"])
     app.include_router(google_calendar_router, tags=["Google Calendar"])
+    # Always mounted — every handler 404s unless ENVIRONMENT=="test" (see
+    # backend/routes/testing.py). Mounting unconditionally, rather than only when
+    # ENVIRONMENT=="test", is what makes that 404 testable with a plain monkeypatch of
+    # settings.ENVIRONMENT instead of requiring a process restart.
+    app.include_router(testing_router, tags=["Testing (E2E only)"])
+
+    if settings.OLLAMA_FAKE_MODE:
+        from backend.testing.fakes import install_fakes
+        install_fakes()
+        logger.warning("OLLAMA_FAKE_MODE is on — Ollama/Whisper/embeddings are faked. Never set this in production.")
 
     # Global unhandled exception handler
     @app.exception_handler(Exception)
